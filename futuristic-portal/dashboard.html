@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dashboard — Nexus Campus</title>
+<script src="js/theme.js"></script>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Overview</span>
+        <h1>Dashboard</h1>
+      </div>
+    </div>
+
+    <div class="grid cols-4" id="summary-cards">
+      <div class="card metric-card"><span class="label">Loading…</span></div>
+      <div class="card metric-card"><span class="label">Loading…</span></div>
+      <div class="card metric-card"><span class="label">Loading…</span></div>
+      <div class="card metric-card"><span class="label">Loading…</span></div>
+    </div>
+
+    <div class="grid cols-2" style="margin-top:18px">
+      <div class="card">
+        <span class="label" style="font-family:var(--font-head); color:var(--text-dim); font-size:0.8rem; text-transform:uppercase; letter-spacing:0.05em;">Attendance ring</span>
+        <div class="ring-wrap" id="ring-wrap" style="margin-top:14px;">
+          <svg width="120" height="120" viewBox="0 0 120 120">
+            <circle class="ring-bg" cx="60" cy="60" r="52" stroke-width="10"></circle>
+            <circle class="ring-fg" id="ring-fg" cx="60" cy="60" r="52" stroke-width="10" stroke="url(#ringGrad)"></circle>
+            <defs>
+              <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#00E5FF" />
+                <stop offset="100%" stop-color="#FF3EC9" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <div>
+            <div class="ring-label" id="ring-label">—%</div>
+            <div class="subtext" id="ring-note">last 30 days</div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <span class="label" style="font-family:var(--font-head); color:var(--text-dim); font-size:0.8rem; text-transform:uppercase; letter-spacing:0.05em;">Ask the AI Assistant</span>
+        <p class="subtext" style="margin:12px 0 16px;">Get a quick summary of any subject's notes, or check your schedule.</p>
+        <a href="chatbot.html" class="btn secondary">Open assistant →</a>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="js/auth.js"></script>
+<script src="js/api.js"></script>
+<script>
+  requireLogin();
+  renderSidebar("dashboard.html");
+
+  function animateCount(el, target, suffix = ""){
+    let cur = 0;
+    const step = Math.max(1, Math.round(target / 30));
+    const tick = () => {
+      cur = Math.min(target, cur + step);
+      el.textContent = cur + suffix;
+      if (cur < target) requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
+  async function loadDashboard(){
+    const [attendance, assignments, timetable] = await Promise.all([
+      getAttendance(), getAssignments(), getTimetable()
+    ]);
+
+    const pendingCount = assignments.filter(a => a.status !== "submitted").length;
+
+    document.getElementById("summary-cards").innerHTML = `
+      <div class="card metric-card cyan">
+        <div class="glow-icon">📊</div>
+        <div class="label">Attendance</div>
+        <div class="value" id="v-attendance">0%</div>
+        <div class="note">${attendance.percentage >= 75 ? "Above requirement" : "Below requirement"}</div>
+      </div>
+      <div class="card metric-card magenta">
+        <div class="glow-icon">📝</div>
+        <div class="label">Pending Tasks</div>
+        <div class="value" id="v-pending">0</div>
+        <div class="note">out of ${assignments.length} total</div>
+      </div>
+      <div class="card metric-card purple">
+        <div class="glow-icon">🕐</div>
+        <div class="label">Classes Today</div>
+        <div class="value" id="v-classes">0</div>
+        <div class="note" id="next-class">—</div>
+      </div>
+      <div class="card metric-card green">
+        <div class="glow-icon">🤖</div>
+        <div class="label">AI Summaries</div>
+        <div class="value" id="v-ai">0</div>
+        <div class="note">ready for revision</div>
+      </div>
+    `;
+
+    animateCount(document.getElementById("v-attendance"), attendance.percentage, "%");
+    animateCount(document.getElementById("v-pending"), pendingCount);
+    animateCount(document.getElementById("v-classes"), timetable.periods.length - 1);
+    animateCount(document.getElementById("v-ai"), 5);
+
+    // progress ring
+    const r = 52, circumference = 2 * Math.PI * r;
+    const ringFg = document.getElementById("ring-fg");
+    ringFg.style.strokeDasharray = circumference;
+    ringFg.style.strokeDashoffset = circumference;
+    requestAnimationFrame(() => {
+      const offset = circumference - (attendance.percentage / 100) * circumference;
+      ringFg.style.strokeDashoffset = offset;
+    });
+    animateCount(document.getElementById("ring-label"), attendance.percentage, "%");
+
+    const dayNames = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+    const todayName = dayNames[new Date().getDay()];
+    const todayIndex = timetable.days.indexOf(todayName);
+    document.getElementById("next-class").textContent = todayIndex !== -1
+      ? `Next: ${timetable.grid[todayIndex][0]} · ${timetable.periods[0]}`
+      : "No classes today";
+  }
+
+  loadDashboard();
+</script>
+</body>
+</html>

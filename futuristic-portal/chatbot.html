@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Assistant — Nexus Campus</title>
+<script src="js/theme.js"></script>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Gemini-powered</span>
+        <h1>AI Assistant &amp; notes summary</h1>
+      </div>
+    </div>
+
+    <div class="chat-window">
+      <div class="chat-log" id="chat-log">
+        <div class="msg bot"><span class="who">Nexus AI</span>Hi! Ask me to summarize a subject's notes, or anything about your schedule.</div>
+      </div>
+      <form class="chat-input-row" id="chat-form">
+        <input type="text" id="chat-input" placeholder="Ask something…" autocomplete="off" />
+        <button type="submit" class="btn">Send</button>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="js/auth.js"></script>
+<script src="js/api.js"></script>
+<script>
+  requireLogin();
+  renderSidebar("chatbot.html");
+
+  const chatLog = document.getElementById("chat-log");
+  function appendMessage(text, who){
+    const div = document.createElement("div");
+    div.className = `msg ${who}`;
+    div.innerHTML = `<span class="who">${who === "user" ? "You" : "Nexus AI"}</span>${text}`;
+    chatLog.appendChild(div);
+    chatLog.scrollTop = chatLog.scrollHeight;
+    return div;
+  }
+
+  document.getElementById("chat-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("chat-input");
+    const text = input.value.trim();
+    if (!text) return;
+    appendMessage(text, "user");
+    input.value = "";
+    const thinkingEl = appendMessage("Thinking…", "bot");
+    try {
+      const result = await sendChatMessage(text);
+      thinkingEl.remove();
+      appendMessage(result.reply, "bot");
+    } catch (err) {
+      thinkingEl.remove();
+      appendMessage("Sorry, something went wrong reaching the assistant.", "bot");
+    }
+  });
+</script>
+</body>
+</html>

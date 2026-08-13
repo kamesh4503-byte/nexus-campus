@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Notes & PDFs — Nexus Campus</title>
+<script src="js/theme.js"></script>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Study material</span>
+        <h1>Notes &amp; PDFs</h1>
+      </div>
+    </div>
+
+    <div class="grid cols-2" style="align-items:start; margin-bottom:18px;">
+      <div class="card">
+        <span class="label" style="font-family:var(--font-head); color:var(--text-dim); font-size:0.8rem; text-transform:uppercase;">Open a PDF from your device</span>
+        <p class="subtext" style="margin:10px 0 14px;">Nothing is uploaded anywhere — it opens directly in your browser.</p>
+        <input type="file" id="local-pdf-input" accept="application/pdf" class="field" style="padding:10px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:var(--radius-sm); width:100%; color:var(--text);" />
+      </div>
+
+      <div class="card">
+        <span class="label" style="font-family:var(--font-head); color:var(--text-dim); font-size:0.8rem; text-transform:uppercase;">Library on this server</span>
+        <p class="subtext" style="margin:10px 0 14px;">Anything placed in the <code>pdfs/</code> folder shows up here automatically.</p>
+        <div id="pdf-list" style="display:flex; flex-direction:column; gap:8px;">
+          <p class="subtext">Loading…</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="viewer-card" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
+        <span class="label" style="font-family:var(--font-head); color:var(--text-dim); font-size:0.8rem; text-transform:uppercase;" id="viewer-title">Viewer</span>
+        <div style="display:flex; gap:8px;">
+          <a id="viewer-download" href="#" download class="btn secondary" style="padding:8px 14px; font-size:0.78rem;">⬇ Download</a>
+          <a id="viewer-open-tab" href="#" target="_blank" class="btn secondary" style="padding:8px 14px; font-size:0.78rem;">Open in new tab ↗</a>
+          <button class="btn secondary" id="viewer-close" style="padding:8px 14px; font-size:0.78rem;">Close</button>
+        </div>
+      </div>
+      <iframe id="pdf-frame" style="width:100%; height:70vh; border:1px solid var(--border); border-radius:var(--radius-sm); background:#fff;"></iframe>
+    </div>
+  </main>
+</div>
+
+<script src="js/auth.js"></script>
+<script src="js/api.js"></script>
+<script>
+  requireLogin();
+  renderSidebar("notes.html");
+
+  const viewerCard = document.getElementById("viewer-card");
+  const frame = document.getElementById("pdf-frame");
+  const viewerTitle = document.getElementById("viewer-title");
+  const viewerOpenTab = document.getElementById("viewer-open-tab");
+  const viewerDownload = document.getElementById("viewer-download");
+
+  function openPdf(url, name){
+    frame.src = url;
+    viewerTitle.textContent = name;
+    viewerOpenTab.href = url;
+    viewerDownload.href = url;
+    viewerDownload.download = name;
+    viewerCard.style.display = "block";
+    viewerCard.scrollIntoView({ behavior: "smooth" });
+  }
+
+  document.getElementById("viewer-close").addEventListener("click", () => {
+    viewerCard.style.display = "none";
+    frame.src = "";
+  });
+
+  // open a PDF picked from the user's own device
+  document.getElementById("local-pdf-input").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const objectUrl = URL.createObjectURL(file);
+    openPdf(objectUrl, file.name);
+  });
+
+  function formatSize(bytes){
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  async function loadPdfLibrary(){
+    const listEl = document.getElementById("pdf-list");
+    try {
+      const res = await fetch("/api/pdfs");
+      const data = await res.json();
+      if (!data.files || !data.files.length) {
+        listEl.innerHTML = `<p class="subtext">No PDFs in the library yet.</p>`;
+        return;
+      }
+      listEl.innerHTML = data.files.map(f => `
+        <div class="calendar-event-row" style="cursor:default;">
+          <span style="cursor:pointer; flex:1; display:flex; align-items:center; gap:10px;"
+                onclick="openPdf('${f.url}', '${f.name.replace(/'/g, "\\'")}')">
+            📄 <span style="flex:1;">${f.name}</span>
+            <span style="color:var(--text-dim); font-size:0.75rem;">${formatSize(f.size)}</span>
+          </span>
+          <a href="${f.url}" download="${f.name}" class="btn secondary" style="padding:6px 12px; font-size:0.75rem;" title="Download">⬇ Download</a>
+        </div>
+      `).join("");
+    } catch (err) {
+      listEl.innerHTML = `<p class="subtext">Could not reach the server. Is server.py running?</p>`;
+    }
+  }
+
+  loadPdfLibrary();
+</script>
+</body>
+</html>

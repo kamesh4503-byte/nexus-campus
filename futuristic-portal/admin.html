@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Admin — Nexus Campus</title>
+<script src="js/theme.js"></script>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<!-- password gate: reuses the exact same particle-network / glass-card / parallax
+     system as the student login page (index.html), via login-fx.js -->
+<div class="login-page" id="admin-gate">
+  <canvas id="login-canvas"></canvas>
+  <div class="login-grid-layer" id="login-grid-layer"></div>
+  <div class="blob-layer blob-cyan" id="blob-cyan"><div class="blob-inner"></div></div>
+  <div class="blob-layer blob-magenta" id="blob-magenta"><div class="blob-inner"></div></div>
+
+  <div class="login-center">
+    <div class="login-logo" id="login-logo"><span>A</span></div>
+
+    <div class="login-brand">
+      <h1>ADMIN ACCESS</h1>
+      <div class="login-typed" id="login-typed"><span class="login-cursor"></span></div>
+    </div>
+
+    <div class="login-card">
+      <div class="disclosure">
+        🔒 Separate from the student login. Shows only aggregate login activity — timestamps and counts, never usernames or passwords.
+      </div>
+
+      <div class="field">
+        <label for="admin-password">Admin password</label>
+        <input type="password" id="admin-password" autocomplete="off" />
+      </div>
+      <button class="btn" id="admin-unlock-btn" style="width:100%;">Unlock</button>
+      <div class="error-msg" id="admin-error"></div>
+    </div>
+  </div>
+</div>
+
+<!-- admin dashboard (shown after correct password) -->
+<div class="app-shell" id="admin-dashboard" style="display:none;">
+  <aside class="sidebar">
+    <div class="sidebar-topbar">
+      <div class="brand">NEXUS_ADMIN</div>
+      <button class="theme-toggle-btn" title="Toggle theme"></button>
+    </div>
+    <div class="live-clock"><span class="dot"></span><span id="live-clock-text">--:--:--</span></div>
+    <div class="student-badge">
+      <b>Admin view</b>
+      <span>Not part of student nav</span>
+    </div>
+    <nav class="nav">
+      <a href="index.html">← Back to student login</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Login activity</span>
+        <h1>Admin Dashboard</h1>
+      </div>
+    </div>
+
+    <div class="card admin-clock-hero">
+      <div class="live-badge"><span class="dot"></span>LIVE · AUTO-REFRESHING</div>
+      <div class="big-time" id="hero-time">--:--:--</div>
+      <div class="big-date" id="hero-date">—</div>
+    </div>
+
+    <div class="grid cols-3" style="margin-bottom:20px;">
+      <div class="card metric-card cyan">
+        <div class="glow-icon">🔑</div>
+        <div class="label">Total Logins</div>
+        <div class="value" id="stat-total">0</div>
+        <div class="note">all-time, this server instance</div>
+      </div>
+      <div class="card metric-card magenta">
+        <div class="glow-icon">📅</div>
+        <div class="label">Days Tracked</div>
+        <div class="value" id="stat-days">0</div>
+        <div class="note">unique days with activity</div>
+      </div>
+      <div class="card metric-card purple">
+        <div class="glow-icon">📈</div>
+        <div class="label">Busiest Day</div>
+        <div class="value" id="stat-busiest">—</div>
+        <div class="note" id="stat-busiest-count">—</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px;">
+      <span class="label" style="font-family:var(--font-head); color:var(--text-dim); font-size:0.8rem; text-transform:uppercase;">Upload a PDF to the student library</span>
+      <p class="subtext" style="margin:10px 0 14px;">Only visible here — students can view and download from Notes &amp; PDFs, but never upload.</p>
+      <input type="file" id="pdf-upload-input" accept="application/pdf" style="width:100%; padding:10px; background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:var(--radius-sm); color:var(--text); margin-bottom:12px;" />
+      <button class="btn" id="pdf-upload-btn">Upload</button>
+      <div class="error-msg" id="upload-status"></div>
+
+      <div id="admin-pdf-list" style="margin-top:18px; display:flex; flex-direction:column; gap:8px;"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px;">
+      <span class="label" style="font-family:var(--font-head); color:var(--text-dim); font-size:0.8rem; text-transform:uppercase;">Logins per day</span>
+      <div class="bar-chart" id="bar-chart" style="margin-top:16px;"></div>
+    </div>
+
+    <div class="card">
+      <span class="label" style="font-family:var(--font-head); color:var(--text-dim); font-size:0.8rem; text-transform:uppercase;">Recent logins (last 100)</span>
+      <table style="margin-top:10px;">
+        <thead><tr><th>Timestamp</th><th>IP</th></tr></thead>
+        <tbody id="entries-table"></tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/login-fx.js"></script>
+<script>
+  const gate = document.getElementById("admin-gate");
+  const dash = document.getElementById("admin-dashboard");
+  const errorEl = document.getElementById("admin-error");
+  let adminPassword = null;
+  let refreshTimer = null;
+
+  async function tryUnlock(){
+    const password = document.getElementById("admin-password").value;
+    errorEl.textContent = "";
+    try {
+      const res = await fetch(`/api/admin/logins?password=${encodeURIComponent(password)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        errorEl.textContent = data.error || "Access denied.";
+        return;
+      }
+      adminPassword = password;
+      gate.style.display = "none";
+      dash.style.display = "grid";
+      renderAdmin(data);
+      startClock();
+      wireTheme();
+      startAutoRefresh();
+      loadAdminPdfList();
+    } catch (err) {
+      errorEl.textContent = "Could not reach the server. Is server.py running?";
+    }
+  }
+
+  document.getElementById("admin-unlock-btn").addEventListener("click", tryUnlock);
+  document.getElementById("admin-password").addEventListener("keypress", (e) => {
+    if (e.key === "Enter") tryUnlock();
+  });
+
+  function renderAdmin(data){
+    document.getElementById("stat-total").textContent = data.total;
+
+    const days = Object.keys(data.by_day).sort();
+    document.getElementById("stat-days").textContent = days.length;
+
+    if (days.length) {
+      let busiestDay = days[0];
+      for (const d of days) if (data.by_day[d] > data.by_day[busiestDay]) busiestDay = d;
+      document.getElementById("stat-busiest").textContent = busiestDay;
+      document.getElementById("stat-busiest-count").textContent = `${data.by_day[busiestDay]} logins`;
+    }
+
+    const maxCount = Math.max(1, ...Object.values(data.by_day));
+    const barChart = document.getElementById("bar-chart");
+    barChart.innerHTML = days.map(day => {
+      const count = data.by_day[day];
+      const heightPct = Math.max(4, Math.round((count / maxCount) * 100));
+      return `
+        <div class="bar-col">
+          <div class="bar-count">${count}</div>
+          <div class="bar" data-target-height="${heightPct}" style="height:0%;" title="${day}: ${count} login${count === 1 ? "" : "s"}"></div>
+          <div class="bar-label">${day.slice(5)}</div>
+        </div>
+      `;
+    }).join("") || `<p class="subtext">No login activity recorded yet.</p>`;
+
+    // staggered entrance animation for the bars
+    const bars = barChart.querySelectorAll(".bar");
+    bars.forEach((bar, i) => {
+      setTimeout(() => { bar.style.height = bar.dataset.targetHeight + "%"; }, i * 45);
+    });
+
+    document.getElementById("entries-table").innerHTML = [...data.entries].reverse().map(e => `
+      <tr><td>${e.timestamp}</td><td>${e.ip}</td></tr>
+    `).join("") || `<tr><td colspan="2">No entries yet.</td></tr>`;
+  }
+
+  function formatSize(bytes){
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  async function loadAdminPdfList(){
+    const listEl = document.getElementById("admin-pdf-list");
+    try {
+      const res = await fetch("/api/pdfs");
+      const data = await res.json();
+      if (!data.files || !data.files.length) {
+        listEl.innerHTML = `<p class="subtext">No PDFs uploaded yet.</p>`;
+        return;
+      }
+      listEl.innerHTML = data.files.map(f => `
+        <div class="calendar-event-row">
+          <span class="event-dot" style="background:var(--cyan); color:var(--cyan);"></span>
+          <span class="event-title">${f.name}</span>
+          <span style="color:var(--text-dim); font-size:0.75rem;">${formatSize(f.size)}</span>
+        </div>
+      `).join("");
+    } catch (err) {
+      listEl.innerHTML = `<p class="subtext">Could not load the PDF library.</p>`;
+    }
+  }
+
+  document.getElementById("pdf-upload-btn").addEventListener("click", async () => {
+    const fileInput = document.getElementById("pdf-upload-input");
+    const statusEl = document.getElementById("upload-status");
+    statusEl.style.color = "var(--red)";
+    statusEl.textContent = "";
+
+    const file = fileInput.files[0];
+    if (!file) { statusEl.textContent = "Choose a PDF file first."; return; }
+    if (!file.name.toLowerCase().endsWith(".pdf")) { statusEl.textContent = "Only .pdf files are allowed."; return; }
+
+    const formData = new FormData();
+    formData.append("password", adminPassword);
+    formData.append("file", file);
+
+    try {
+      const res = await fetch("/api/admin/upload-pdf", { method: "POST", body: formData });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.textContent = data.error || "Upload failed.";
+        return;
+      }
+      statusEl.style.color = "var(--green)";
+      statusEl.textContent = `Uploaded as "${data.name}".`;
+      fileInput.value = "";
+      loadAdminPdfList();
+    } catch (err) {
+      statusEl.textContent = "Could not reach the server.";
+    }
+  });
+
+  function startAutoRefresh(){
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/admin/logins?password=${encodeURIComponent(adminPassword)}`);
+        if (!res.ok) return;
+        renderAdmin(await res.json());
+      } catch (err) { /* silently skip a failed refresh tick */ }
+    }, 5000);
+  }
+
+  function startClock(){
+    const sidebarClock = document.getElementById("live-clock-text");
+    const heroTime = document.getElementById("hero-time");
+    const heroDate = document.getElementById("hero-date");
+    function tick(){
+      const now = new Date();
+      const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      sidebarClock.textContent = time;
+      heroTime.textContent = time;
+      heroDate.textContent = now.toLocaleDateString([], { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+    }
+    tick();
+    setInterval(tick, 1000);
+  }
+
+  function wireTheme(){
+    const btn = document.querySelector("#admin-dashboard .theme-toggle-btn");
+    if (window.NexusTheme) window.NexusTheme.wireButton(btn);
+  }
+</script>
+</body>
+</html>

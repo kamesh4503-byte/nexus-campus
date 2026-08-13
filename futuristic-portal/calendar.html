@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Calendar — Nexus Campus</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<script src="js/theme.js"></script>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Assignments + your reminders</span>
+        <h1>Calendar</h1>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:18px;">
+      <div class="calendar-header">
+        <button class="calendar-nav-btn" id="cal-prev">‹</button>
+        <div class="calendar-month-label" id="cal-month-label">—</div>
+        <button class="calendar-nav-btn" id="cal-next">›</button>
+      </div>
+
+      <div class="calendar-weekdays">
+        <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+      </div>
+      <div class="calendar-grid" id="calendar-grid"></div>
+
+      <div class="punch-legend" style="margin-top:16px;">
+        <span><i style="background:var(--yellow); box-shadow:0 0 8px var(--yellow);"></i>Assignment pending</span>
+        <span><i style="background:var(--red); box-shadow:0 0 8px var(--red);"></i>Assignment overdue</span>
+        <span><i style="background:var(--purple); box-shadow:0 0 8px var(--purple);"></i>Your reminder</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <span class="label" style="font-family:var(--font-head); color:var(--text-dim); font-size:0.8rem; text-transform:uppercase;" id="selected-day-label">Select a day</span>
+      <div id="selected-day-events" style="margin-top:14px;"></div>
+
+      <div class="calendar-add-row">
+        <input type="text" id="reminder-input" placeholder="Add a personal reminder for this day…" />
+        <button class="btn" id="reminder-add-btn">Add</button>
+      </div>
+      <p class="subtext" style="margin-top:10px;">Reminders are stored only in this browser — they're personal, not shared with anyone else.</p>
+    </div>
+  </main>
+</div>
+
+<script src="js/auth.js"></script>
+<script src="js/api.js"></script>
+<script>
+  requireLogin();
+  renderSidebar("calendar.html");
+
+  const REMINDERS_KEY = "nexus_calendar_reminders";
+  function loadReminders(){
+    try { return JSON.parse(localStorage.getItem(REMINDERS_KEY)) || {}; }
+    catch { return {}; }
+  }
+  function saveReminders(data){ localStorage.setItem(REMINDERS_KEY, JSON.stringify(data)); }
+
+  function toDateKey(y, m, d){
+    return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+
+  let viewYear, viewMonth; // 0-indexed month
+  let selectedKey = null;
+  let assignmentsByDate = {}; // { "YYYY-MM-DD": [{title, status}] }
+
+  const today = new Date();
+  viewYear = today.getFullYear();
+  viewMonth = today.getMonth();
+
+  const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+  function renderCalendar(){
+    document.getElementById("cal-month-label").textContent = `${monthNames[viewMonth]} ${viewYear}`;
+
+    const firstOfMonth = new Date(viewYear, viewMonth, 1);
+    const startWeekday = firstOfMonth.getDay();
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const daysInPrevMonth = new Date(viewYear, viewMonth, 0).getDate();
+
+    const reminders = loadReminders();
+    const cells = [];
+
+    // leading days from previous month
+    for (let i = startWeekday - 1; i >= 0; i--) {
+      cells.push({ day: daysInPrevMonth - i, otherMonth: true });
+    }
+    // this month's days
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push({ day: d, otherMonth: false });
+    }
+    // trailing days to fill the last week
+    while (cells.length % 7 !== 0) {
+      cells.push({ day: cells.length - (startWeekday + daysInMonth) + 1, otherMonth: true });
+    }
+
+    const todayKey = toDateKey(today.getFullYear(), today.getMonth(), today.getDate());
+
+    document.getElementById("calendar-grid").innerHTML = cells.map(cell => {
+      const key = toDateKey(viewYear, viewMonth, cell.day);
+      const classes = ["calendar-day"];
+      if (cell.otherMonth) classes.push("other-month");
+      if (!cell.otherMonth && key === todayKey) classes.push("today");
+      if (!cell.otherMonth && key === selectedKey) classes.push("selected");
+
+      const dots = [];
+      if (!cell.otherMonth) {
+        const dayAssignments = assignmentsByDate[key] || [];
+        dayAssignments.forEach(a => {
+          dots.push(a.status === "overdue" ? "var(--red)" : "var(--yellow)");
+        });
+        const dayReminders = reminders[key] || [];
+        if (dayReminders.length) dots.push("var(--purple)");
+      }
+
+      return `
+        <div class="${classes.join(" ")}" ${cell.otherMonth ? "" : `onclick="selectDay('${key}')"`}>
+          <div class="day-num">${cell.day}</div>
+          <div class="day-dots">${dots.slice(0, 4).map(c => `<i style="background:${c}; color:${c};"></i>`).join("")}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function selectDay(key){
+    selectedKey = key;
+    renderCalendar();
+    renderSelectedDay();
+  }
+
+  function renderSelectedDay(){
+    const label = document.getElementById("selected-day-label");
+    const container = document.getElementById("selected-day-events");
+    if (!selectedKey) {
+      label.textContent = "Select a day";
+      container.innerHTML = "";
+      return;
+    }
+
+    const [y, m, d] = selectedKey.split("-").map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    label.textContent = dateObj.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+
+    const reminders = loadReminders();
+    const dayReminders = reminders[selectedKey] || [];
+    const dayAssignments = assignmentsByDate[selectedKey] || [];
+
+    let html = "";
+    dayAssignments.forEach(a => {
+      const color = a.status === "overdue" ? "var(--red)" : "var(--yellow)";
+      html += `
+        <div class="calendar-event-row">
+          <span class="event-dot" style="background:${color}; color:${color};"></span>
+          <span class="event-title">${a.title} <span class="pill ${a.status}" style="margin-left:6px;">${a.status}</span></span>
+        </div>`;
+    });
+    dayReminders.forEach((r) => {
+      html += `
+        <div class="calendar-event-row">
+          <span class="event-dot" style="background:var(--purple); color:var(--purple);"></span>
+          <span class="event-title">${r.title}</span>
+          <button class="event-remove" onclick="removeReminder('${selectedKey}', '${r.id}')">✕</button>
+        </div>`;
+    });
+
+    container.innerHTML = html || `<p class="subtext">Nothing on this day yet.</p>`;
+  }
+
+  function addReminder(){
+    if (!selectedKey) {
+      alert("Pick a day on the calendar first.");
+      return;
+    }
+    const input = document.getElementById("reminder-input");
+    const title = input.value.trim();
+    if (!title) return;
+    const reminders = loadReminders();
+    if (!reminders[selectedKey]) reminders[selectedKey] = [];
+    reminders[selectedKey].push({ id: Date.now().toString(36), title });
+    saveReminders(reminders);
+    input.value = "";
+    renderCalendar();
+    renderSelectedDay();
+  }
+
+  function removeReminder(key, id){
+    const reminders = loadReminders();
+    if (!reminders[key]) return;
+    reminders[key] = reminders[key].filter(r => r.id !== id);
+    saveReminders(reminders);
+    renderCalendar();
+    renderSelectedDay();
+  }
+
+  document.getElementById("reminder-add-btn").addEventListener("click", addReminder);
+  document.getElementById("reminder-input").addEventListener("keypress", (e) => {
+    if (e.key === "Enter") addReminder();
+  });
+
+  document.getElementById("cal-prev").addEventListener("click", () => {
+    viewMonth--;
+    if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+    renderCalendar();
+  });
+  document.getElementById("cal-next").addEventListener("click", () => {
+    viewMonth++;
+    if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+    renderCalendar();
+  });
+
+  async function init(){
+    const assignments = await getAssignments();
+    assignmentsByDate = {};
+    assignments.forEach(a => {
+      if (a.status === "submitted") return; // only show what's actionable
+      if (!assignmentsByDate[a.due_date]) assignmentsByDate[a.due_date] = [];
+      assignmentsByDate[a.due_date].push(a);
+    });
+    selectedKey = toDateKey(today.getFullYear(), today.getMonth(), today.getDate());
+    renderCalendar();
+    renderSelectedDay();
+  }
+
+  init();
+</script>
+</body>
+</html>
